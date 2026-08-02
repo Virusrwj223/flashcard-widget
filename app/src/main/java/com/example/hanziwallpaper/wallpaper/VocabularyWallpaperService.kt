@@ -192,7 +192,7 @@ class VocabularyWallpaperService : WallpaperService() {
             val height = canvas.height.toFloat()
             val horizontalMargin = width * 0.09f
             val cardWidth = width - (horizontalMargin * 2f)
-            val cardHeight = if (revealed) height * 0.31f else height * 0.23f
+            val cardHeight = height * 0.23f            
             val cardTop = height * 0.31f
 
             cardBounds.set(
