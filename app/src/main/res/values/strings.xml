@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Hanzi Wallpaper</string>
+    <string name="wallpaper_name">Hanzi Recall</string>
+    <string name="wallpaper_description">A tap-to-reveal Chinese vocabulary wallpaper using your own word list.</string>
+</resources>
