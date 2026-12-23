@@ -1,5 +1,9 @@
 package com.example.hanziwallpaper.wallpaper
 
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
+import android.text.TextUtils
 import android.content.SharedPreferences
 import android.graphics.Canvas
 import android.graphics.Color
@@ -9,6 +13,7 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.os.SystemClock
 import android.service.wallpaper.WallpaperService
+import android.util.TypedValue
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import com.example.hanziwallpaper.data.WordEntry
@@ -34,7 +39,7 @@ class VocabularyWallpaperService : WallpaperService() {
 
         private val preferencesListener =
             SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-                if (key == WordRepository.WORDS_KEY) {
+                if (key == WordRepository.WORDS_KEY || key == WordRepository.PAIR_KEY) {
                     shuffleBag.clear()
                     currentWord = null
                     revealed = false
@@ -219,64 +224,49 @@ class VocabularyWallpaperService : WallpaperService() {
                 return
             }
 
-            val centreX = cardBounds.centerX()
-            val hanziPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.rgb(15, 34, 55)
-                textAlign = Paint.Align.CENTER
-                typeface = android.graphics.Typeface.create(
-                    android.graphics.Typeface.SANS_SERIF,
-                    android.graphics.Typeface.BOLD,
-                )
-                textSize = sp(hanziTextSize(word.hanzi))
+            val hasHint = revealed && word.pronunciation.isNotBlank()
+            val frontHeight = cardHeight * when {
+                !revealed -> 0.72f
+                hasHint -> 0.38f
+                else -> 0.48f
             }
-
-            if (!revealed) {
-                val baseline = verticallyCentredBaseline(hanziPaint, cardBounds.centerY() - dp(8f))
-                canvas.drawText(word.hanzi, centreX, baseline, hanziPaint)
-
-                val hintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.rgb(91, 105, 119)
-                    textAlign = Paint.Align.CENTER
-                    textSize = sp(13f)
+            var top = cardTop + cardHeight * 0.04f
+            fun section(text: String, fractionHeight: Float, size: Float, color: Int, bold: Boolean = false) {
+                val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                    this.color = color
+                    isFakeBoldText = bold
+                    textSize = sp(size)
                 }
-                canvas.drawText(
-                    "Tap to reveal",
-                    centreX,
-                    cardBounds.bottom - dp(24f),
-                    hintPaint,
-                )
-                return
+                val available = (cardWidth * 0.9f).toInt().coerceAtLeast(1)
+                fun layout() = StaticLayout.Builder.obtain(text, 0, text.length, paint, available)
+                    .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                    .setMaxLines(5)
+                    .setEllipsize(TextUtils.TruncateAt.END)
+                    .build()
+                var block = layout()
+                while (paint.textSize > sp(12f) &&
+                    (block.height > fractionHeight || block.getEllipsisCount(block.lineCount - 1) > 0)) {
+                    paint.textSize *= 0.9f
+                    block = layout()
+                }
+                val scale = minOf(1f, fractionHeight / block.height.coerceAtLeast(1))
+                canvas.save()
+                canvas.translate(cardBounds.centerX(), top + (fractionHeight - block.height * scale) / 2)
+                canvas.scale(scale, scale)
+                canvas.translate(-available / 2f, 0f)
+                block.draw(canvas)
+                canvas.restore()
+                top += fractionHeight
             }
-
-            val hanziBaseline = cardBounds.top + dp(78f)
-            canvas.drawText(word.hanzi, centreX, hanziBaseline, hanziPaint)
-
-            val pinyinPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.rgb(164, 95, 28)
-                textAlign = Paint.Align.CENTER
-                typeface = android.graphics.Typeface.create(
-                    android.graphics.Typeface.SANS_SERIF,
-                    android.graphics.Typeface.BOLD,
-                )
-                textSize = sp(23f)
+            section(word.term, frontHeight, if (revealed) 38f else 64f, Color.rgb(15, 34, 55), true)
+            if (hasHint) {
+                section(word.pronunciation, cardHeight * 0.2f, 22f, Color.rgb(164, 95, 28))
             }
-            canvas.drawText(word.pinyin, centreX, hanziBaseline + dp(42f), pinyinPaint)
-
-            val meaningPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.rgb(38, 52, 66)
-                textAlign = Paint.Align.CENTER
-                textSize = sp(18f)
+            if (revealed) {
+                section(word.translation, cardBounds.bottom - top - cardHeight * 0.04f, 19f, Color.rgb(38, 52, 66))
+            } else {
+                section("Tap to reveal", cardHeight * 0.16f, 13f, Color.rgb(91, 105, 119))
             }
-            drawWrappedCentredText(
-                canvas = canvas,
-                text = word.meaning,
-                paint = meaningPaint,
-                centreX = centreX,
-                firstBaseline = hanziBaseline + dp(82f),
-                maxWidth = cardBounds.width() - dp(48f),
-                lineSpacing = dp(26f),
-                maxLines = 3,
-            )
         }
 
         private fun drawEmptyMessage(canvas: Canvas) {
@@ -302,68 +292,16 @@ class VocabularyWallpaperService : WallpaperService() {
                 titlePaint,
             )
             canvas.drawText(
-                "Open Hanzi Wallpaper and enable one.",
+                "Open Vocabulary Wallpaper and enable one.",
                 cardBounds.centerX(),
                 cardBounds.centerY() + dp(22f),
                 bodyPaint,
             )
         }
 
-        private fun drawWrappedCentredText(
-            canvas: Canvas,
-            text: String,
-            paint: Paint,
-            centreX: Float,
-            firstBaseline: Float,
-            maxWidth: Float,
-            lineSpacing: Float,
-            maxLines: Int,
-        ) {
-            val words = text.trim().split(Regex("\\s+"))
-            if (words.isEmpty()) return
-
-            val lines = mutableListOf<String>()
-            var currentLine = ""
-
-            words.forEach { word ->
-                val candidate = if (currentLine.isEmpty()) word else "$currentLine $word"
-                if (paint.measureText(candidate) <= maxWidth || currentLine.isEmpty()) {
-                    currentLine = candidate
-                } else {
-                    lines += currentLine
-                    currentLine = word
-                }
-            }
-            if (currentLine.isNotEmpty()) lines += currentLine
-
-            val visibleLines = lines.take(maxLines).toMutableList()
-            if (lines.size > maxLines && visibleLines.isNotEmpty()) {
-                var finalLine = visibleLines.last()
-                while (finalLine.isNotEmpty() && paint.measureText("$finalLine…") > maxWidth) {
-                    finalLine = finalLine.dropLast(1)
-                }
-                visibleLines[visibleLines.lastIndex] = "$finalLine…"
-            }
-
-            visibleLines.forEachIndexed { index, line ->
-                canvas.drawText(line, centreX, firstBaseline + (index * lineSpacing), paint)
-            }
-        }
-
-        private fun verticallyCentredBaseline(paint: Paint, centreY: Float): Float {
-            val metrics = paint.fontMetrics
-            return centreY - ((metrics.ascent + metrics.descent) / 2f)
-        }
-
-        private fun hanziTextSize(hanzi: String): Float = when {
-            hanzi.length <= 2 -> 70f
-            hanzi.length <= 4 -> 56f
-            hanzi.length <= 7 -> 43f
-            else -> 34f
-        }
-
         private fun dp(value: Float): Float = value * resources.displayMetrics.density
-        private fun sp(value: Float): Float = value * resources.displayMetrics.scaledDensity
+        private fun sp(value: Float): Float =
+            TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, value, resources.displayMetrics)
     }
 
     private companion object {

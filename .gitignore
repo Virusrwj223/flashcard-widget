@@ -1,10 +1,33 @@
-*.iml
-.gradle/
+# Local configuration and credentials
 local.properties
-.idea/
-.DS_Store
+gemini.properties
+keystore.properties
+signing.properties
+key.properties
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+.env
+.env.*
+!.env.example
+
+# Android packages and build output
+*.apk
+*.aab
+*.apks
+*.idsig
 build/
 captures/
 .externalNativeBuild/
 .cxx/
-app/build/
+.gradle/
+.kotlin/
+
+# Editor and OS files
+*.iml
+.idea/
+.DS_Store
+Thumbs.db

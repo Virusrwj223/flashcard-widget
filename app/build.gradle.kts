@@ -1,8 +1,18 @@
+import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+}
+
+val geminiProperties = Properties().apply {
+    val config = rootProject.file("gemini.properties")
+    if (config.exists()) config.inputStream().use { load(it) }
+}
+val geminiKey = geminiProperties.getProperty("GEMINI_API_KEY", "").trim()
+require(geminiKey.all { it.isLetterOrDigit() || it in "_-." }) {
+    "Invalid GEMINI_API_KEY format in gemini.properties"
 }
 
 android {
@@ -13,8 +23,9 @@ android {
         applicationId = "com.example.hanziwallpaper"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        buildConfigField("String", "GEMINI_API_KEY", "\"$geminiKey\"")
+        versionCode = 2
+        versionName = "1.1"
     }
 
     buildTypes {
@@ -36,6 +47,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 

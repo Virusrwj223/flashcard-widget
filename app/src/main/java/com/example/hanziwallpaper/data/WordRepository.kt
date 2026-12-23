@@ -31,58 +31,77 @@ class WordRepository(context: Context) {
         preferences.registerOnSharedPreferenceChangeListener(preferenceListener)
     }
 
-    fun add(hanzi: String, pinyin: String, meaning: String) {
-        val newWord = WordEntry(
-            id = UUID.randomUUID().toString(),
-            hanzi = hanzi.trim(),
-            pinyin = pinyin.trim(),
-            meaning = meaning.trim(),
-            enabled = true,
-        )
-        saveWords(preferences, _words.value + newWord)
+    private val _selection = MutableStateFlow(selectedKey(preferences))
+    val selection = _selection.asStateFlow()
+
+    fun select(pair: Languages?) {
+        _selection.value = pair?.key
+        preferences.edit().putString(PAIR_KEY, pair?.key).apply()
     }
 
-    fun update(word: WordEntry) {
-        val updated = _words.value.map { existing ->
-            if (existing.id == word.id) word else existing
-        }
-        saveWords(preferences, updated)
+    fun importWords(entries: List<WordEntry>, replaceIds: Set<String> = emptySet()) {
+        val plan = planChanges(_words.value, entries, replaceIds)
+        if (plan.words == _words.value) return
+        saveWords(preferences, plan.words)
+        select(entries.first().languages)
+    }
+
+    fun update(word: WordEntry, replace: Boolean = false) {
+        saveWords(preferences, applyEdit(_words.value, word, replace))
+        if (_selection.value != null) select(word.languages)
     }
 
     fun delete(wordId: String) {
-        saveWords(preferences, _words.value.filterNot { it.id == wordId })
+        val remaining = _words.value.filterNot { it.id == wordId }
+        saveWords(preferences, remaining)
+        if (remaining.none { it.languages.key == _selection.value }) select(null)
     }
 
     companion object {
         const val PREFERENCES_NAME = "hanzi_wallpaper_preferences"
+        const val PAIR_KEY = "selected_languages"
         const val WORDS_KEY = "custom_words_json"
+
+        // Older selections used the two full names separated by a newline.
+        private fun selectedKey(preferences: SharedPreferences): String? {
+            val saved = preferences.getString(PAIR_KEY, null) ?: return null
+            return Languages(saved.substringBefore('\n'), saved.substringAfter('\n')).key
+        }
 
         fun loadEnabledWords(context: Context): List<WordEntry> {
             val preferences = context.applicationContext.getSharedPreferences(
                 PREFERENCES_NAME,
                 Context.MODE_PRIVATE,
             )
-            return loadWords(preferences).filter { it.enabled }
+            val selected = selectedKey(preferences)
+            return loadWords(preferences).filter {
+                it.enabled && (selected == null || it.languages.key == selected)
+            }
         }
 
         private fun loadWords(preferences: SharedPreferences): List<WordEntry> {
             val rawJson = preferences.getString(WORDS_KEY, null) ?: return emptyList()
             return runCatching {
                 val array = JSONArray(rawJson)
-                buildList {
+                val stored = buildList {
                     for (index in 0 until array.length()) {
                         val item = array.getJSONObject(index)
                         add(
                             WordEntry(
                                 id = item.getString("id"),
-                                hanzi = item.getString("hanzi"),
-                                pinyin = item.getString("pinyin"),
-                                meaning = item.getString("meaning"),
+                                term = item.getString("hanzi"),
+                                pronunciation = item.optString("pinyin", ""),
+                                translation = item.optString("translation").ifBlank { item.optString("meaning") },
+                                languages = Languages(
+                                    item.optString("from", Languages.legacy.from),
+                                    item.optString("to", Languages.legacy.to),
+                                ),
                                 enabled = item.optBoolean("enabled", true),
                             )
                         )
                     }
                 }
+                consolidate(stored)
             }.getOrElse { emptyList() }
         }
 
@@ -92,9 +111,11 @@ class WordRepository(context: Context) {
                 array.put(
                     JSONObject()
                         .put("id", word.id)
-                        .put("hanzi", word.hanzi)
-                        .put("pinyin", word.pinyin)
-                        .put("meaning", word.meaning)
+                        .put("hanzi", word.term)
+                        .put("pinyin", word.pronunciation)
+                        .put("translation", word.translation)
+                        .put("from", word.languages.from)
+                        .put("to", word.languages.to)
                         .put("enabled", word.enabled)
                 )
             }
@@ -104,27 +125,27 @@ class WordRepository(context: Context) {
         private fun sampleWords(): List<WordEntry> = listOf(
             WordEntry(
                 id = UUID.randomUUID().toString(),
-                hanzi = "认识",
-                pinyin = "rènshi",
-                meaning = "to know; to recognise",
+                term = "认识",
+                pronunciation = "rènshi",
+                translation = "to know; to recognise",
             ),
             WordEntry(
                 id = UUID.randomUUID().toString(),
-                hanzi = "帮助",
-                pinyin = "bāngzhù",
-                meaning = "to help; assistance",
+                term = "帮助",
+                pronunciation = "bāngzhù",
+                translation = "to help; assistance",
             ),
             WordEntry(
                 id = UUID.randomUUID().toString(),
-                hanzi = "需要",
-                pinyin = "xūyào",
-                meaning = "to need; to require",
+                term = "需要",
+                pronunciation = "xūyào",
+                translation = "to need; to require",
             ),
             WordEntry(
                 id = UUID.randomUUID().toString(),
-                hanzi = "当然",
-                pinyin = "dāngrán",
-                meaning = "of course; certainly",
+                term = "当然",
+                pronunciation = "dāngrán",
+                translation = "of course; certainly",
             ),
         )
     }
